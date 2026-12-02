@@ -1,7 +1,7 @@
 import type { Car, Entry, Note, OilChange, Profile } from '@/stores/garage/types'
 
 export type Editor =
-  | { kind: 'profile'; record?: Car }
+  | { kind: 'profile'; record?: Car; confirmRemoval?: boolean }
   | { kind: 'entry'; carId: string; record?: Entry; initialKind: Entry['kind'] }
   | { kind: 'note'; carId: string; record?: Note }
   | { kind: 'oil'; carId: string; record?: OilChange }

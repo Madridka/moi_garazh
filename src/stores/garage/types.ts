@@ -28,8 +28,8 @@ export interface OilChange {
 export interface JournalLine {
   id: string
   date: string
-  odometer: number
-  amount: number
+  odometer: number | null
+  amount: number | null
   comment: string
 }
 

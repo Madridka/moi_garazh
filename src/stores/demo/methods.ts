@@ -42,7 +42,7 @@ export const createDemoCar = (): Car => {
     amount: Math.round(litres * price * 100),
     litrePrice: Math.round(price * 100),
     fullTank,
-    comment: fullTank ? '' : 'Частичная заправка',
+    comment: '',
   }))
 
   const costs: [date: string, km: number, rubles: number, category: Expense['category'], comment: string][] = [

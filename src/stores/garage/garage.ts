@@ -46,19 +46,18 @@ export const useGarageStore = defineStore('garage', () => {
     draft.primaryCarId = carId
   })
 
-  const saveRecord = (active: Editor, data: EditorValue): { error: GarageError | null; addedCarId?: string } => {
-    if (active.kind !== data.kind) return { error: 'save' as const }
+  const saveRecord = (active: Editor, data: EditorValue): GarageError | null => {
+    if (active.kind !== data.kind) return 'save'
     const originalId = active.record?.id
-    let addedCarId: string | undefined
 
-    const error = save((draft) => {
+    return save((draft) => {
       const id = originalId ?? createId()
       if (active.kind === 'profile' && data.kind === 'profile') {
         if (originalId) {
           Object.assign(draft.cars[recordIndex(draft.cars, originalId)], data.value)
         } else {
           draft.cars.push({ ...data.value, id, notes: [], entries: [], oilChanges: [] })
-          addedCarId = id
+          draft.primaryCarId ??= id
         }
         return
       }
@@ -69,20 +68,18 @@ export const useGarageStore = defineStore('garage', () => {
       if (data.kind === 'note') upsert(car.notes, { ...data.value, id }, Boolean(originalId))
       if (data.kind === 'oil') upsert(car.oilChanges, { ...data.value, id }, Boolean(originalId))
     })
-
-    return { error, addedCarId: error ? undefined : addedCarId }
   }
 
   const removeRecord = (active: Editor, replacement: string): GarageError | null => {
-    if (!active.record || (active.kind === 'profile' && active.record.demo)) return 'missing'
+    if (!active.record) return 'missing'
     const { id } = active.record
 
     return save((draft) => {
       if (active.kind === 'profile') {
         remove(draft.cars, id)
         if (draft.primaryCarId === id) {
-          if (draft.cars.length) recordIndex(draft.cars, replacement)
-          draft.primaryCarId = draft.cars.length ? replacement : null
+          if (draft.cars.length > 1) recordIndex(draft.cars, replacement)
+          draft.primaryCarId = draft.cars.length > 1 ? replacement : draft.cars[0]?.id ?? null
         }
         return
       }

@@ -2,57 +2,45 @@
 import { computed, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
-import { useGarageStore } from '@/stores/garage/garage'
+import { RouterLink, RouterView, useRoute } from 'vue-router'
 import { useGarageEditor } from '@/composables/useGarageEditor'
-import type { EditorValue } from '@/stores/garage/editor.types'
-import { profileName } from '@/stores/garage/methods'
-import type { Car, Entry, Note, OilChange } from '@/stores/garage/types'
+import { navigation } from '@/plugins/router'
+import { useGarageStore } from '@/stores/garage/garage'
+import type { Car, Entry } from '@/stores/garage/types'
 
 import Button from 'primevue/button'
 
 import EditorDialog from '@/components/EditorDialog.vue'
-import GarageView from '@/views/GarageView.vue'
-import HomeView from '@/views/HomeView.vue'
-import JournalView from '@/views/JournalView.vue'
-import VehicleView from '@/views/VehicleView.vue'
 
-const navigation = [
-  { page: 'home', label: 'home.title', icon: 'pi pi-home' },
-  { page: 'journal', label: 'journal.title', icon: 'pi pi-wallet' },
-  { page: 'vehicle', label: 'vehicle.title', icon: 'pi pi-car' },
-] as const
-type Page = (typeof navigation)[number]['page'] | 'garage'
-
+// Состояние гаража и главное авто, по которому строятся обзор, журнал и статистика.
 const { t } = useI18n()
 const store = useGarageStore()
 const { garage, loadError } = storeToRefs(store)
-const { editor, editorError, editorBlocked, open, close, clearError, editEntry, editNote, editOil, saveEditor, removeEditor } = useGarageEditor()
-const page = ref<Page>('home')
-const viewedId = ref<string | null>(null)
-const pageError = ref<ReturnType<typeof store.makePrimary>>(null)
-const main = ref<HTMLElement | null>(null)
-const current = computed(() => garage.value.cars.find(({ id }) => id === viewedId.value)
-  ?? garage.value.cars.find(({ id }) => id === garage.value.primaryCarId))
+const primaryCar = computed(() => garage.value.cars.find(({ id }) => id === garage.value.primaryCarId))
 
-watch(page, () => {
-  main.value?.focus({ preventScroll: true })
+// Заголовок текущего маршрута и перевод фокуса после навигации.
+const route = useRoute()
+const pageLabel = computed(() => navigation.find(({ name }) => name === route.name)?.label ?? 'home.title')
+const main = ref<HTMLElement | null>(null)
+const focusMain = () => main.value?.focus({ preventScroll: true })
+
+// Общий редактор и обработка ошибок управления профилями.
+const {
+  editor, editorError, editorBlocked, open, close, clearError,
+  editEntry, editNote, editOil, saveEditor, removeEditor,
+} = useGarageEditor()
+const pageError = ref<ReturnType<typeof store.makePrimary>>(null)
+
+watch(() => route.name, () => {
+  pageError.value = null
+  close()
+  focusMain()
   window.scrollTo(0, 0)
 }, { flush: 'post' })
 
-const show = (next: Page) => {
-  if (next === page.value) return
-  pageError.value = null
-  page.value = next
-}
-
-const openCar = (carId: string) => {
-  viewedId.value = carId === garage.value.primaryCarId ? null : carId
-  show('home')
-}
-
+// Действия над профилем из диалога управления автомобилями.
 const makePrimary = (car: Car) => {
   pageError.value = store.makePrimary(car.id)
-  if (!pageError.value && viewedId.value === car.id) viewedId.value = null
 }
 
 const editProfile = (record?: Car) => {
@@ -60,79 +48,84 @@ const editProfile = (record?: Car) => {
   open({ kind: 'profile', record })
 }
 
+const removeProfile = (record: Car) => {
+  pageError.value = null
+  open({ kind: 'profile', record, confirmRemoval: true })
+}
+
+// Записи из обзора и журнала относятся к главному автомобилю.
 const addEntry = (kind: Entry['kind'] = 'expense') => {
-  if (current.value) editEntry(current.value.id, kind)
+  if (primaryCar.value) editEntry(primaryCar.value.id, kind)
 }
 
 const editJournalEntry = (entry: Entry) => {
-  if (current.value) editEntry(current.value.id, entry.kind, entry)
-}
-
-const openNoteEditor = (note?: Note) => {
-  if (current.value) editNote(current.value.id, note)
-}
-
-const openOilEditor = (record?: OilChange) => {
-  if (current.value) editOil(current.value.id, record)
-}
-
-const commitEditor = (data: EditorValue) => {
-  const addedCarId = saveEditor(data)
-  if (addedCarId) openCar(addedCarId)
-}
-
-const deleteRecord = (replacement: string) => {
-  const active = editor.value
-  removeEditor(replacement)
-  if (!editor.value && active?.kind === 'profile' && viewedId.value === active.record?.id) viewedId.value = null
+  if (primaryCar.value) editEntry(primaryCar.value.id, entry.kind, entry)
 }
 </script>
 
 <template>
-  <a class="skip-link" href="#main-content">{{ t('app.skip') }}</a>
-  <header class="topbar">
-    <div class="frame topbar-inner">
-      <Button class="brand" type="button" @click="show('home')">
-        <span class="brand-icon pi pi-car" aria-hidden="true"></span>
+  <!-- Быстрый переход к содержимому без изменения адреса раздела. -->
+  <a class="fixed top-2.5 left-2.5 z-20 -translate-y-[calc(100%_+_1.25rem)] rounded-lg bg-surface px-3.5 py-2.5 text-accent focus:translate-y-0"
+    href="#main-content" @click.prevent="focusMain">{{ t('app.skip') }}</a>
+
+  <!-- Шапка приложения со ссылкой на главную. -->
+  <header class="border-b border-line bg-surface pt-[env(safe-area-inset-top)]">
+    <div class="frame flex min-h-16.5 items-center">
+      <RouterLink :to="{ name: 'home' }" class="inline-flex min-h-11 items-center gap-2 font-[650] hover:text-accent">
+        <span class="pi pi-car grid size-8 shrink-0 place-items-center rounded-[9px] bg-accent-soft text-accent" aria-hidden="true"></span>
         <span>{{ t('app.title') }}</span>
-      </Button>
-      <Button v-if="current && !loadError" class="vehicle-switch" type="button"
-        :aria-label="t('garage.open', { car: profileName(current) })" @click="show('garage')">
-        <span class="switch-name">{{ profileName(current) }}</span>
-        <span v-if="current.demo" class="badge">{{ t('garage.demo') }}</span>
-        <span class="pi pi-angle-down" aria-hidden="true"></span>
-      </Button>
+      </RouterLink>
     </div>
   </header>
 
-  <main id="main-content" ref="main" class="frame main-content" tabindex="-1">
-    <div v-if="loadError" class="error-panel" role="alert">
+  <!-- Текущий раздел, ошибка чтения или приглашение добавить первое авто. -->
+  <main id="main-content" ref="main" class="frame pt-5.5 pb-[calc(5.5rem_+_env(safe-area-inset-bottom))] focus:outline-none sm:pt-10" tabindex="-1">
+    <div v-if="loadError" class="error-message section-heading" role="alert">
       <p>{{ t(`storage.${loadError}`) }}</p>
       <Button class="button button-secondary" type="button" :label="t('common.retry')" @click="store.reload()" />
     </div>
-    <template v-else-if="current">
-      <p v-if="pageError" class="error-message page-error" role="alert">{{ t(`storage.${pageError}`) }}</p>
-      <HomeView v-if="page === 'home'" :car="current" @add="addEntry()" @journal="show('journal')" />
-      <JournalView v-else-if="page === 'journal'" :key="current.id" :car="current" @add="addEntry" @edit="editJournalEntry" />
-      <VehicleView v-else-if="page === 'vehicle'" :car="current" @edit="editProfile(current)"
-        @note="openNoteEditor" @oil="openOilEditor" />
-      <GarageView v-else :cars="garage.cars" :primary-car-id="garage.primaryCarId"
-        @add="editProfile()" @select="openCar($event.id)" @edit="editProfile" @primary="makePrimary" />
+    <template v-else>
+      <p v-if="pageError" class="error-message mb-3" role="alert">{{ t(`storage.${pageError}`) }}</p>
+      <RouterView v-slot="{ Component }">
+        <!-- Автомобили доступны и при пустом гараже. -->
+        <component :is="Component" v-if="route.name === 'vehicle'" :cars="garage.cars" :primary-car-id="garage.primaryCarId"
+          @add="editProfile()" @edit="editProfile" @primary="makePrimary" @remove="removeProfile" @note="editNote" @oil="editOil" />
+
+        <!-- Обзор, журнал и статистика используют один профиль. -->
+        <template v-else-if="primaryCar">
+          <component :is="Component" v-if="route.name === 'home'" :car="primaryCar" @add="addEntry()" />
+          <component :is="Component" v-else-if="route.name === 'journal'" :key="'journal:' + primaryCar.id" :car="primaryCar"
+            @add="addEntry" @edit="editJournalEntry" />
+          <component :is="Component" v-else :key="primaryCar.id" :car="primaryCar" />
+        </template>
+
+        <!-- Пустой раздел с быстрым добавлением первого авто. -->
+        <div v-else class="page-stack">
+          <div class="section-heading">
+            <h1 class="page-title">{{ t(pageLabel) }}</h1>
+            <Button class="button button-primary" type="button" icon="pi pi-plus" :label="t('garage.add')" @click="editProfile()" />
+          </div>
+          <p class="surface empty-inline">{{ t('garage.empty') }}</p>
+        </div>
+      </RouterView>
     </template>
   </main>
 
-  <nav v-if="current && !loadError" class="bottom-nav" :aria-label="t('app.navigation')">
-    <div class="frame nav-inner">
-      <Button v-for="item in navigation" :key="item.page" type="button" class="nav-button"
-        :aria-current="page === item.page ? 'page' : undefined" @click="show(item.page)">
+  <!-- Нижнее меню с адресами разделов и подсветкой текущего маршрута. -->
+  <nav v-if="!loadError" class="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)]"
+    :aria-label="t('app.navigation')">
+    <div class="frame grid min-h-16 max-w-lg grid-cols-4 gap-1.5 py-1.25">
+      <RouterLink v-for="item in navigation" :key="item.name" :to="{ name: item.name }"
+        class="grid min-h-11 content-center justify-items-center gap-1 rounded-[10px] px-0.5 py-1.25 text-xs font-[650] text-muted [overflow-wrap:anywhere] hover:bg-accent-soft aria-[current=page]:bg-accent-soft aria-[current=page]:text-accent xs:text-sm">
         <span :class="item.icon" aria-hidden="true"></span>
         <span>{{ t(item.label) }}</span>
-      </Button>
+      </RouterLink>
     </div>
   </nav>
 
+  <!-- Редактор общей записи или профиля с ошибкой сохранения. -->
   <EditorDialog v-if="editor" :editor="editor" :blocked="editorBlocked" :cars="garage.cars"
     :primary-car-id="garage.primaryCarId"
     :error="editorError ? t(editorError === 'conflict' ? 'storage.editorConflict' : `storage.${editorError}`) : ''"
-    @close="close" @save="commitEditor" @remove="deleteRecord" @clear-error="clearError" />
+    @close="close" @save="saveEditor" @remove="removeEditor" @clear-error="clearError" />
 </template>

@@ -9,6 +9,7 @@ import type { Car, Category, Entry } from '@/stores/garage/types'
 
 import Button from 'primevue/button'
 
+// Входные данные редактора и события сохранения или удаления.
 const props = defineProps<{
   editor: Editor
   error: string
@@ -26,10 +27,13 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const { formatCategory, formatLitres } = useGarageFormat()
+
+// Нативный диалог удерживает фокус, пока редактируется запись.
 const dialog = ref<HTMLDialogElement | null>(null)
 onMounted(() => dialog.value?.showModal())
 onBeforeUnmount(() => dialog.value?.close())
 
+// Черновик заполняется данными выбранной записи или значениями для новой.
 const active = props.editor
 const profile = active.kind === 'profile' ? active.record : undefined
 const entry = active.kind === 'entry' ? active.record : undefined
@@ -48,21 +52,22 @@ const draft = reactive({
   oil: oil?.oil ?? '',
   date: entry?.date ?? oil?.date ?? today(),
   odometer: String(entry?.odometer ?? oil?.odometer ?? ''),
-  amount: entry ? String(entry.amount / 100) : '',
+  amount: entry?.amount != null ? String(entry.amount / 100) : '',
   litrePrice: entry?.kind === 'fuel' ? String(entry.litrePrice / 100) : '',
-  fullTank: entry?.kind === 'fuel' ? entry.fullTank : false,
   category: (entry?.kind === 'expense' ? entry.category : categories[0]) as Category,
   comment: entry?.comment ?? oil?.comment ?? '',
   entryKind: (entry?.kind ??
     (active.kind === 'entry' ? active.initialKind : 'expense')) as Entry['kind'],
 })
 
+// Состояние подтверждения удаления и список возможных замен главного авто.
 const localError = ref('')
-const confirming = ref(false)
+const confirmProfileRemoval = active.kind === 'profile' && active.confirmRemoval === true
+const confirming = ref(confirmProfileRemoval)
 const replacement = ref('')
 const alternatives = computed(() => props.cars.filter((car) => car.id !== profile?.id))
 const needsReplacement = computed(() =>
-  Boolean(profile && profile.id === props.primaryCarId && alternatives.value.length),
+  Boolean(profile && profile.id === props.primaryCarId && alternatives.value.length > 1),
 )
 
 const title = computed(() =>
@@ -75,23 +80,30 @@ const title = computed(() =>
   ),
 )
 
+// Предварительный объём заправки по введённой сумме и цене.
 const litres = computed(() => {
   const amount = parseMoney(draft.amount)
   const price = parseMoney(draft.litrePrice)
   return amount !== null && price !== null ? amount / price : null
 })
 
+// Очистка сообщений при правке полей и переключение на подтверждение.
 const clearError = () => {
   localError.value = ''
   emit('clearError')
 }
 
 const setConfirm = (value: boolean) => {
+  if (!value && confirmProfileRemoval) {
+    emit('close')
+    return
+  }
   clearError()
   replacement.value = ''
   confirming.value = value
 }
 
+// Проверка полей перед отправкой сохранения или подтверждённого удаления.
 const save = () => {
   if (props.blocked) return
   clearError()
@@ -104,6 +116,7 @@ const save = () => {
     return
   }
 
+  // Для профиля обязательны марка и модель, а год проверяется при заполнении.
   if (active.kind === 'profile') {
     const { make, model, name, year, plate, vehicleNumber, calculateFuel } = draft
     if (!make.trim() || !model.trim()) {
@@ -129,6 +142,7 @@ const save = () => {
     return
   }
 
+  // Для своего поля достаточно названия.
   if (active.kind === 'note') {
     if (!draft.title.trim()) {
       localError.value = t('editor.validation.noteTitle')
@@ -138,28 +152,34 @@ const save = () => {
     return
   }
 
-  const odometer = parseOdometer(draft.odometer)
-  if (odometer === null) {
-    localError.value = t('editor.validation.odometer')
-    return
-  }
-
+  // Дата общая для журнала и масла, пробег обязателен только для замены масла.
   if (!isValidDate(draft.date)) {
     localError.value = t('editor.validation.date')
     return
   }
-  const common = { date: draft.date, odometer, comment: draft.comment.trim() }
+  const odometer = parseOdometer(draft.odometer)
+  const common = { date: draft.date, comment: draft.comment.trim() }
   if (active.kind === 'oil') {
+    if (odometer === null) {
+      localError.value = t('editor.validation.odometer')
+      return
+    }
     if (!draft.oil.trim()) {
       localError.value = t('editor.validation.oil')
       return
     }
-    emit('save', { kind: 'oil', value: { ...common, oil: draft.oil.trim() } })
+    emit('save', { kind: 'oil', value: { ...common, odometer, oil: draft.oil.trim() } })
     return
   }
 
+  if (odometer === null && draft.odometer.trim()) {
+    localError.value = t('editor.validation.odometer')
+    return
+  }
+
+  // Сумма необязательна, а у заправки нужно указать цену литра.
   const amount = parseMoney(draft.amount)
-  if (amount === null) {
+  if (amount === null && draft.amount.trim()) {
     localError.value = t('editor.validation.amount')
     return
   }
@@ -167,7 +187,7 @@ const save = () => {
   if (draft.entryKind === 'expense') {
     emit('save', {
       kind: 'entry',
-      value: { ...common, kind: 'expense', amount, category: draft.category },
+      value: { ...common, kind: 'expense', odometer, amount, category: draft.category },
     })
     return
   }
@@ -177,9 +197,10 @@ const save = () => {
     localError.value = t('editor.validation.litrePrice')
     return
   }
+  // Сохраняем старую отметку бака для уже рассчитанных интервалов.
   emit('save', {
     kind: 'entry',
-    value: { ...common, kind: 'fuel', amount, litrePrice, fullTank: draft.fullTank },
+    value: { ...common, kind: 'fuel', odometer, amount, litrePrice, fullTank: entry?.kind === 'fuel' && entry.fullTank },
   })
 }
 </script>
@@ -187,13 +208,14 @@ const save = () => {
 <template>
   <dialog
     ref="dialog"
-    class="editor"
+    class="modal"
     aria-labelledby="editor-title"
     @cancel.prevent="emit('close')"
   >
-    <form class="editor-form" novalidate @submit.prevent="save" @input="clearError">
-      <header class="editor-header">
-        <h2 id="editor-title">{{ title }}</h2>
+    <form class="grid" novalidate @submit.prevent="save" @input="clearError">
+      <!-- Заголовок текущей формы и выход без сохранения. -->
+      <header class="modal-heading">
+        <h2 id="editor-title" class="section-title">{{ title }}</h2>
         <Button
           type="button"
           class="close-button"
@@ -203,16 +225,17 @@ const save = () => {
         />
       </header>
 
-      <div class="editor-fields">
+      <div class="grid gap-3 px-4 py-3.5">
+        <!-- Подтверждение удаления и при необходимости выбор главного авто. -->
         <template v-if="confirming">
           <p v-if="profile">{{ t('editor.removeCarHint', { car: profileName(profile) }) }}</p>
           <p v-else>{{ t('editor.removeRecordHint') }}</p>
-          <label v-if="needsReplacement"
+          <label v-if="needsReplacement" class="field"
             ><span
               >{{ t('editor.replacement') }}
-              <span class="required-mark" aria-hidden="true">*</span></span
+              <span class="text-danger" aria-hidden="true">*</span></span
             >
-            <select v-model="replacement" required>
+            <select v-model="replacement" class="field-control" required>
               <option disabled value="">{{ t('editor.selectCar') }}</option>
               <option v-for="car in alternatives" :key="car.id" :value="car.id">
                 {{ profileName(car) }}
@@ -221,135 +244,142 @@ const save = () => {
           </label>
         </template>
 
+        <!-- Паспортные данные и настройка отображения расхода. -->
         <template v-else-if="active.kind === 'profile'">
-          <div class="field-pair">
-            <label
+          <div class="grid gap-2.5 xs:grid-cols-2">
+            <label class="field"
               ><span
                 >{{ t('vehicle.make') }}
-                <span class="required-mark" aria-hidden="true">*</span></span
-              ><input v-model="draft.make" required placeholder="Toyota"
+                <span class="text-danger" aria-hidden="true">*</span></span
+              ><input v-model="draft.make" class="field-control" required placeholder="Toyota"
             /></label>
-            <label
+            <label class="field"
               ><span
                 >{{ t('vehicle.model') }}
-                <span class="required-mark" aria-hidden="true">*</span></span
-              ><input v-model="draft.model" required placeholder="Aqua"
+                <span class="text-danger" aria-hidden="true">*</span></span
+              ><input v-model="draft.model" class="field-control" required placeholder="Aqua"
             /></label>
           </div>
-          <label>{{ t('vehicle.name') }}<input v-model="draft.name" /></label>
-          <div class="field-pair">
-            <label
+          <label class="field">{{ t('vehicle.name') }}<input v-model="draft.name" class="field-control" /></label>
+          <div class="grid gap-2.5 xs:grid-cols-2">
+            <label class="field"
               >{{ t('vehicle.year')
-              }}<input v-model="draft.year" inputmode="numeric" maxlength="4" placeholder="2017"
+              }}<input v-model="draft.year" class="field-control" inputmode="numeric" maxlength="4" placeholder="2017"
             /></label>
-            <label
-              >{{ t('vehicle.plate') }}<input v-model="draft.plate" autocapitalize="characters"
+            <label class="field"
+              >{{ t('vehicle.plate') }}<input v-model="draft.plate" class="field-control" autocapitalize="characters"
             /></label>
           </div>
-          <label
+          <label class="field"
             >{{ t('vehicle.vehicleNumber')
             }}<input
               v-model="draft.vehicleNumber"
+              class="field-control"
               autocapitalize="characters"
               spellcheck="false"
               placeholder="NHP10-0000000"
           /></label>
-          <label class="check-field"
-            ><input v-model="draft.calculateFuel" type="checkbox" /><span>{{
+          <label class="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-[650]"
+            ><input v-model="draft.calculateFuel" class="size-4.5 shrink-0 accent-accent" type="checkbox" /><span>{{
               t('vehicle.calculateFuelToggle')
             }}</span></label
           >
         </template>
 
+        <!-- Название и значение пользовательского поля автомобиля. -->
         <template v-else-if="active.kind === 'note'">
-          <label
+          <label class="field"
             ><span
               >{{ t('editor.noteTitle') }}
-              <span class="required-mark" aria-hidden="true">*</span></span
-            ><input v-model="draft.title" required :placeholder="t('editor.noteExample')"
+              <span class="text-danger" aria-hidden="true">*</span></span
+            ><input v-model="draft.title" class="field-control" required :placeholder="t('editor.noteExample')"
           /></label>
-          <label
+          <label class="field"
             >{{ t('editor.noteValue')
-            }}<textarea v-model="draft.value" rows="4" :placeholder="t('editor.valueExample')" />
+            }}<textarea v-model="draft.value" class="field-control resize-y" rows="4" :placeholder="t('editor.valueExample')" />
           </label>
         </template>
 
         <template v-else>
-          <fieldset v-if="active.kind === 'entry'" class="record-types">
-            <legend class="visually-hidden">{{ t('editor.entryKind') }}</legend>
-            <label
-              ><input v-model="draft.entryKind" type="radio" value="expense" /><span>{{
-                t('journal.expenseEntry')
-              }}</span></label
-            >
-            <label
-              ><input v-model="draft.entryKind" type="radio" value="fuel" /><span>{{
-                t('journal.fuelEntry')
-              }}</span></label
-            >
+          <!-- Переключатель между обычной тратой и заправкой. -->
+          <fieldset v-if="active.kind === 'entry'" class="flex min-w-0 gap-1 rounded-[10px] bg-[#e9edf5] p-1">
+            <legend class="sr-only">{{ t('editor.entryKind') }}</legend>
+            <label class="min-w-0 flex-1">
+              <input v-model="draft.entryKind" class="peer sr-only" type="radio" name="entry-kind" value="expense" />
+              <span class="segment grid place-items-center peer-checked:bg-surface peer-checked:text-accent peer-focus-visible:outline-2 peer-focus-visible:outline-accent">
+                {{ t('journal.expenseEntry') }}
+              </span>
+            </label>
+            <label class="min-w-0 flex-1">
+              <input v-model="draft.entryKind" class="peer sr-only" type="radio" name="entry-kind" value="fuel" />
+              <span class="segment grid place-items-center peer-checked:bg-surface peer-checked:text-accent peer-focus-visible:outline-2 peer-focus-visible:outline-accent">
+                {{ t('journal.fuelEntry') }}
+              </span>
+            </label>
           </fieldset>
-          <label v-if="active.kind === 'oil'"
+          <!-- Название масла и общие поля даты и пробега. -->
+          <label v-if="active.kind === 'oil'" class="field"
             ><span
-              >{{ t('vehicle.oil') }} <span class="required-mark" aria-hidden="true">*</span></span
-            ><input v-model="draft.oil" required placeholder="0W-20"
+              >{{ t('vehicle.oil') }} <span class="text-danger" aria-hidden="true">*</span></span
+            ><input v-model="draft.oil" class="field-control" required placeholder="0W-20"
           /></label>
-          <div class="field-pair">
-            <label
+          <div class="grid gap-2.5 xs:grid-cols-2">
+            <label class="field"
               ><span
                 >{{ t('editor.date') }}
-                <span class="required-mark" aria-hidden="true">*</span></span
-              ><input v-model="draft.date" type="date" required
+                <span class="text-danger" aria-hidden="true">*</span></span
+              ><input v-model="draft.date" class="field-control appearance-none [&::-webkit-date-and-time-value]:text-left" type="date" required
             /></label>
-            <label
+            <label class="field"
               ><span
                 >{{ t('editor.odometer') }}
-                <span class="required-mark" aria-hidden="true">*</span></span
-              ><input v-model="draft.odometer" inputmode="numeric" required
+                <span v-if="active.kind === 'oil'" class="text-danger" aria-hidden="true"
+                  >*</span
+                ></span
+              ><input
+                v-model="draft.odometer"
+                class="field-control"
+                inputmode="numeric"
+                :required="active.kind === 'oil'"
             /></label>
           </div>
+          <!-- Сумма и категория траты либо цена литра и предварительный объём. -->
           <template v-if="active.kind === 'entry'">
-            <div class="field-pair">
-              <label
-                ><span
-                  >{{ t('editor.amount') }}
-                  <span class="required-mark" aria-hidden="true">*</span></span
-                ><input v-model="draft.amount" inputmode="decimal" required
+            <div class="grid gap-2.5 xs:grid-cols-2">
+              <label class="field"
+                >{{ t('editor.amount') }}<input v-model="draft.amount" class="field-control" inputmode="decimal"
               /></label>
-              <label v-if="draft.entryKind === 'expense'"
+              <label v-if="draft.entryKind === 'expense'" class="field"
                 >{{ t('editor.category') }}
-                <select v-model="draft.category">
+                <select v-model="draft.category" class="field-control">
                   <option v-for="category in categories" :key="category" :value="category">
                     {{ formatCategory(category) }}
                   </option>
                 </select>
               </label>
-              <label v-else
+              <label v-else class="field"
                 ><span
                   >{{ t('editor.litrePrice') }}
-                  <span class="required-mark" aria-hidden="true">*</span></span
-                ><input v-model="draft.litrePrice" inputmode="decimal" required
+                  <span class="text-danger" aria-hidden="true">*</span></span
+                ><input v-model="draft.litrePrice" class="field-control" inputmode="decimal" required
               /></label>
             </div>
-            <template v-if="draft.entryKind === 'fuel'">
-              <p v-if="litres !== null" class="muted">
-                {{ t('editor.fuelVolume', { volume: formatLitres(litres) }) }}
-              </p>
-              <label class="check-field"
-                ><input v-model="draft.fullTank" type="checkbox" /><span>{{
-                  t('journal.fullTank')
-                }}</span></label
-              >
-            </template>
+            <p v-if="draft.entryKind === 'fuel' && litres !== null" class="muted">
+              {{ t('editor.fuelVolume', { volume: formatLitres(litres) }) }}
+            </p>
           </template>
-          <label>{{ t('editor.comment') }}<textarea v-model="draft.comment" rows="3" /></label>
+          <!-- Свободный комментарий для деталей записи. -->
+          <label class="field">{{ t('editor.comment') }}<textarea v-model="draft.comment" class="field-control resize-y" rows="3" /></label>
         </template>
 
+        <!-- Ошибки заполнения и сохранения данных. -->
         <p v-if="localError || error" class="error-message" role="alert">
           {{ localError || error }}
         </p>
       </div>
 
-      <footer class="editor-actions">
+      <!-- Основные действия формы или подтверждения удаления. -->
+      <footer class="flex flex-wrap items-center gap-2 border-t border-line bg-surface px-4 py-3.5">
         <Button
           v-if="confirming"
           type="button"
@@ -358,16 +388,16 @@ const save = () => {
           @click="setConfirm(false)"
         />
         <Button
-          v-else-if="active.record && !profile?.demo"
+          v-else-if="active.record && active.kind !== 'profile'"
           type="button"
-          class="button button-quiet danger-text"
+          class="button button-quiet text-danger"
           :disabled="blocked"
           :label="t('common.remove')"
           @click="setConfirm(true)"
         />
         <Button
           type="submit"
-          class="button"
+          class="button ml-auto"
           :class="confirming ? 'button-danger' : 'button-primary'"
           :disabled="blocked"
           :label="t(confirming ? 'common.remove' : 'common.save')"
@@ -377,4 +407,3 @@ const save = () => {
   </dialog>
 </template>
 
-<style scoped src="@/assets/editor.css"></style>

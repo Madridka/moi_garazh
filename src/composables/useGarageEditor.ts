@@ -29,14 +29,11 @@ export const useGarageEditor = () => {
   const editNote = (carId: string, record?: Note) => open({ kind: 'note', carId, record })
   const editOil = (carId: string, record?: OilChange) => open({ kind: 'oil', carId, record })
 
-  const saveEditor = (data: EditorValue): string | undefined => {
+  const saveEditor = (data: EditorValue) => {
     const active = editor.value
     if (!active || active.kind !== data.kind || editorBlocked.value) return
-    const { error, addedCarId } = store.saveRecord(active, data)
-    editorError.value = error
-    if (error) return
-    close()
-    return addedCarId
+    editorError.value = store.saveRecord(active, data)
+    if (!editorError.value) close()
   }
 
   const removeEditor = (replacement: string) => {

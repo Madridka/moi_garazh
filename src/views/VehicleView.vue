@@ -10,11 +10,12 @@ import Button from 'primevue/button'
 // Профиль отображаемого авто и события редактирования его записей.
 const props = defineProps<{ car: Car; primary: boolean }>()
 const emit = defineEmits<{
+  edit: [car: Car]
   note: [note?: Note]
   oil: [record?: OilChange]
 }>()
 const { t } = useI18n()
-const { formatDate, formatDistance } = useGarageFormat()
+const { formatDate, formatDistance, formatMoney } = useGarageFormat()
 
 // Паспортные сведения автомобиля и история обслуживания в обратном порядке.
 const oilChanges = computed(() => newestFirst(props.car.oilChanges))
@@ -23,20 +24,25 @@ const facts = computed(() => [
   { label: 'vehicle.year', value: props.car.year },
   { label: 'vehicle.plate', value: props.car.plate },
   { label: 'vehicle.vehicleNumber', value: props.car.vehicleNumber },
-  { label: 'vehicle.calculateFuel', value: t(props.car.calculateFuel ? 'vehicle.enabled' : 'vehicle.disabled') },
+  { label: 'vehicle.engineNumber', value: props.car.engineNumber },
+  { label: 'vehicle.purchasePrice', value: props.car.purchasePrice == null ? undefined : formatMoney(props.car.purchasePrice) },
 ])
 </script>
 
 <template>
   <div class="page-stack">
-    <!-- Паспортные данные и признак главного профиля. -->
+    <!-- Паспортные данные и доступ к редактированию открытого авто. -->
     <section class="surface panel section-stack" aria-labelledby="vehicle-profile">
-      <div class="flex min-w-0 items-center gap-3">
-        <span class="icon-tile pi pi-car" aria-hidden="true"></span>
-        <div class="min-w-0">
-          <p class="muted">{{ t(primary ? 'garage.primary' : 'vehicle.profile') }}</p>
-          <h2 id="vehicle-profile" class="section-title">{{ profileName(car) }}</h2>
+      <div class="section-heading">
+        <div class="flex min-w-0 items-center gap-3">
+          <span class="icon-tile pi pi-car" aria-hidden="true"></span>
+          <div class="min-w-0">
+            <p class="muted">{{ t(primary ? 'garage.primary' : 'vehicle.profile') }}</p>
+            <h2 id="vehicle-profile" class="section-title">{{ profileName(car) }}</h2>
+          </div>
         </div>
+        <Button class="button button-secondary" type="button" icon="pi pi-pencil" :label="t('common.edit')"
+          @click="emit('edit', car)" />
       </div>
       <dl class="facts-grid">
         <div v-for="fact in facts" :key="fact.label" class="fact">

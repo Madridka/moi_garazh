@@ -4,10 +4,24 @@ type CreateDemoCar = () => Car
 
 const storageKey = 'moy-garazh:auto:garage'
 
+// Создаёт пустое состояние, совместимое с форматом хранения версии 1.
 export const emptyGarage = (): Garage => ({ version: 1, primaryCarId: null, cars: [] })
 
 export class RecordMissingError extends Error {}
 
+// Переносит прежнее поле двигателя демо-профиля в паспорт автомобиля.
+const migrateDemoEngine = (car: Car): Car => {
+  if (!car.demo || car.engineNumber !== undefined) return car
+  const engineNote = car.notes.find((note) => note.id === 'note-engine' && note.title === 'Двигатель')
+  if (!engineNote) return car
+  return {
+    ...car,
+    engineNumber: engineNote.value,
+    notes: car.notes.filter((note) => note !== engineNote),
+  }
+}
+
+// Читает гараж, проверяет его структуру и подставляет главное авто при необходимости.
 const readGarage = (raw: string | null, createDemoCar: CreateDemoCar): Garage => {
   if (raw === null) {
     const demo = createDemoCar()
@@ -23,12 +37,14 @@ const readGarage = (raw: string | null, createDemoCar: CreateDemoCar): Garage =>
   const primaryCarId = saved.cars.some((car) => car.id === saved.primaryCarId)
     ? saved.primaryCarId
     : saved.cars[0]?.id ?? null
-  return { ...saved, primaryCarId }
+  return { ...saved, primaryCarId, cars: saved.cars.map(migrateDemoEngine) }
 }
 
+// Хранит снимок прочитанных данных для обнаружения правок из другой вкладки.
 export const createGarageStorage = (createDemoCar: CreateDemoCar) => {
   let savedRaw: string | null = null
 
+  // Загружает данные и запоминает исходную строку для следующего сохранения.
   const load = () => {
     try {
       const raw = localStorage.getItem(storageKey)
@@ -40,6 +56,7 @@ export const createGarageStorage = (createDemoCar: CreateDemoCar) => {
     }
   }
 
+  // Применяет правку к отдельной копии и записывает её только без конфликта.
   const save = (change: (draft: Garage) => void) => {
     try {
       if (localStorage.getItem(storageKey) !== savedRaw) {

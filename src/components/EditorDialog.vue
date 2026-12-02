@@ -46,7 +46,8 @@ const draft = reactive({
   year: profile?.year ?? '',
   plate: profile?.plate ?? '',
   vehicleNumber: profile?.vehicleNumber ?? '',
-  calculateFuel: profile?.calculateFuel ?? false,
+  engineNumber: profile?.engineNumber ?? '',
+  purchasePrice: profile?.purchasePrice != null ? String(profile.purchasePrice / 100) : '',
   title: note?.title ?? '',
   value: note?.value ?? '',
   oil: oil?.oil ?? '',
@@ -54,6 +55,7 @@ const draft = reactive({
   odometer: String(entry?.odometer ?? oil?.odometer ?? ''),
   amount: entry?.amount != null ? String(entry.amount / 100) : '',
   litrePrice: entry?.kind === 'fuel' ? String(entry.litrePrice / 100) : '',
+  includeInExpenses: entry?.includeInExpenses ?? true,
   category: (entry?.kind === 'expense' ? entry.category : categories[0]) as Category,
   comment: entry?.comment ?? oil?.comment ?? '',
   entryKind: (entry?.kind ??
@@ -87,12 +89,13 @@ const litres = computed(() => {
   return amount !== null && price !== null ? amount / price : null
 })
 
-// Очистка сообщений при правке полей и переключение на подтверждение.
+// Сбрасывает сообщения об ошибке при правке полей.
 const clearError = () => {
   localError.value = ''
   emit('clearError')
 }
 
+// Переключает форму на подтверждение удаления или возвращает к редактору.
 const setConfirm = (value: boolean) => {
   if (!value && confirmProfileRemoval) {
     emit('close')
@@ -116,15 +119,20 @@ const save = () => {
     return
   }
 
-  // Для профиля обязательны марка и модель, а год проверяется при заполнении.
+  // Для профиля обязательны марка и модель, год и цена покупки проверяются при заполнении.
   if (active.kind === 'profile') {
-    const { make, model, name, year, plate, vehicleNumber, calculateFuel } = draft
+    const { make, model, name, year, plate, vehicleNumber, engineNumber } = draft
     if (!make.trim() || !model.trim()) {
       localError.value = t('editor.validation.makeModel')
       return
     }
     if (year.trim() && !/^\d{4}$/.test(year.trim())) {
       localError.value = t('editor.validation.year')
+      return
+    }
+    const purchasePrice = parseMoney(draft.purchasePrice)
+    if (purchasePrice === null && draft.purchasePrice.trim()) {
+      localError.value = t('editor.validation.purchasePrice')
       return
     }
     emit('save', {
@@ -136,7 +144,8 @@ const save = () => {
         year: year.trim(),
         plate: plate.trim(),
         vehicleNumber: vehicleNumber.trim(),
-        calculateFuel,
+        engineNumber: engineNumber.trim(),
+        purchasePrice,
       },
     })
     return
@@ -184,10 +193,12 @@ const save = () => {
     return
   }
 
+  // Одинаковый признак денежного учёта сохраняется у трат и заправок.
+  const entryFields = { ...common, odometer, amount, includeInExpenses: draft.includeInExpenses }
   if (draft.entryKind === 'expense') {
     emit('save', {
       kind: 'entry',
-      value: { ...common, kind: 'expense', odometer, amount, category: draft.category },
+      value: { ...entryFields, kind: 'expense', category: draft.category },
     })
     return
   }
@@ -197,10 +208,9 @@ const save = () => {
     localError.value = t('editor.validation.litrePrice')
     return
   }
-  // Сохраняем старую отметку бака для уже рассчитанных интервалов.
   emit('save', {
     kind: 'entry',
-    value: { ...common, kind: 'fuel', odometer, amount, litrePrice, fullTank: entry?.kind === 'fuel' && entry.fullTank },
+    value: { ...entryFields, kind: 'fuel', litrePrice },
   })
 }
 </script>
@@ -244,7 +254,7 @@ const save = () => {
           </label>
         </template>
 
-        <!-- Паспортные данные и настройка отображения расхода. -->
+        <!-- Паспортные данные и отдельная стоимость покупки автомобиля. -->
         <template v-else-if="active.kind === 'profile'">
           <div class="grid gap-2.5 xs:grid-cols-2">
             <label class="field"
@@ -279,11 +289,15 @@ const save = () => {
               spellcheck="false"
               placeholder="NHP10-0000000"
           /></label>
-          <label class="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-[650]"
-            ><input v-model="draft.calculateFuel" class="size-4.5 shrink-0 accent-accent" type="checkbox" /><span>{{
-              t('vehicle.calculateFuelToggle')
-            }}</span></label
-          >
+          <label class="field">
+            {{ t('vehicle.engineNumber') }}
+            <input v-model="draft.engineNumber" class="field-control" autocapitalize="characters" spellcheck="false" />
+          </label>
+          <label class="field">
+            {{ t('vehicle.purchasePriceInput') }}
+            <input v-model="draft.purchasePrice" class="field-control" inputmode="decimal" aria-describedby="purchase-price-hint" />
+          </label>
+          <p id="purchase-price-hint" class="muted">{{ t('vehicle.purchasePriceHint') }}</p>
         </template>
 
         <!-- Название и значение пользовательского поля автомобиля. -->
@@ -367,6 +381,11 @@ const save = () => {
             <p v-if="draft.entryKind === 'fuel' && litres !== null" class="muted">
               {{ t('editor.fuelVolume', { volume: formatLitres(litres) }) }}
             </p>
+            <!-- Запись остаётся в журнале независимо от участия в денежных итогах. -->
+            <label class="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-[650]">
+              <input v-model="draft.includeInExpenses" class="size-4.5 shrink-0 accent-accent" type="checkbox" />
+              <span>{{ t('editor.includeInExpenses') }}</span>
+            </label>
           </template>
           <!-- Свободный комментарий для деталей записи. -->
           <label class="field">{{ t('editor.comment') }}<textarea v-model="draft.comment" class="field-control resize-y" rows="3" /></label>

@@ -8,7 +8,8 @@ export interface Profile {
   year: string
   plate: string
   vehicleNumber: string
-  calculateFuel: boolean
+  engineNumber?: string
+  purchasePrice?: number | null
 }
 
 export interface Note {
@@ -31,6 +32,7 @@ export interface JournalLine {
   odometer: number | null
   amount: number | null
   comment: string
+  includeInExpenses?: boolean
 }
 
 export interface Expense extends JournalLine {
@@ -41,7 +43,6 @@ export interface Expense extends JournalLine {
 export interface Refuel extends JournalLine {
   kind: 'fuel'
   litrePrice: number
-  fullTank: boolean
 }
 
 export type Entry = Expense | Refuel

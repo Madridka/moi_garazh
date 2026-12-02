@@ -12,6 +12,7 @@ const props = defineProps<{ car: Car }>()
 const emit = defineEmits<{ add: [kind: Entry['kind']]; edit: [entry: Entry] }>()
 const { t } = useI18n()
 const { formatMoney, formatDate, formatDistance, formatLitres, formatCategory, formatNumber } = useGarageFormat()
+// Показывает объём заправки, когда известна сумма.
 const formatFuelVolume = (entry: Refuel) => {
   const volume = fuelLitres(entry)
   return volume === null ? t('common.empty') : formatLitres(volume)
@@ -76,6 +77,7 @@ const turnPage = async (next: number) => {
             <!-- Денежная сумма и исходные данные заправки. -->
             <span class="grid min-w-0 flex-[0_1_41%] justify-items-end gap-0.75 text-right [overflow-wrap:anywhere]">
               <strong>{{ entry.amount === null ? t('common.empty') : formatMoney(entry.amount) }}</strong>
+              <span v-if="entry.includeInExpenses === false" class="muted">{{ t('journal.excludedFromExpenses') }}</span>
               <span v-if="entry.kind === 'fuel'" class="muted">
                 {{ formatFuelVolume(entry) }} · {{ t('units.litrePrice', { value: formatMoney(entry.litrePrice) }) }}
               </span>

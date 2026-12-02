@@ -44,13 +44,12 @@ const addProfile = () => {
   emit('add')
 }
 
-const manageProfile = (action: 'edit' | 'primary' | 'remove', car: Car) => {
+// Закрывает диалог и отправляет команду смены главного авто или удаления профиля.
+const manageProfile = (action: 'primary' | 'remove', car: Car) => {
   closeManager()
   if (action === 'primary') {
     returnToPrimary()
     emit('primary', car)
-  } else if (action === 'edit') {
-    emit('edit', car)
   } else {
     emit('remove', car)
   }
@@ -84,7 +83,7 @@ const openOil = (record?: OilChange) => {
 
     <!-- Подробности профиля с собственными полями и историей замен масла. -->
     <VehicleView v-if="shownCar" :key="shownCar.id" :car="shownCar" :primary="shownCar.id === primaryCarId"
-      @note="openNote" @oil="openOil" />
+      @edit="emit('edit', $event)" @note="openNote" @oil="openOil" />
     <p v-else class="surface empty-inline">{{ t('garage.empty') }}</p>
 
     <!-- Управление профилями отделено от повседневного просмотра. -->
@@ -94,7 +93,7 @@ const openOil = (record?: OilChange) => {
         <Button type="button" class="close-button" icon="pi pi-times" :aria-label="t('common.close')" @click="closeManager" />
       </div>
       <div class="grid gap-3 p-4">
-        <!-- Просмотр, редактирование, назначение главным и удаление выбранного авто. -->
+        <!-- Просмотр, назначение главным и удаление выбранного авто. -->
         <ul class="grid gap-2.5">
           <li v-for="car in cars" :key="car.id" class="surface grid gap-2.5 p-3">
             <div class="grid min-w-0 gap-1">
@@ -108,7 +107,6 @@ const openOil = (record?: OilChange) => {
             <div class="flex flex-wrap items-center gap-1.5">
               <Button v-if="car.id !== shownCar?.id" type="button" class="button button-secondary"
                 :label="t('garage.details')" @click="preview(car)" />
-              <Button type="button" class="button button-quiet" :label="t('common.edit')" @click="manageProfile('edit', car)" />
               <Button v-if="car.id !== primaryCarId" type="button" class="button button-quiet"
                 :label="t('garage.makePrimary')" @click="manageProfile('primary', car)" />
               <Button type="button" class="button button-quiet text-danger" :label="t('common.remove')" @click="manageProfile('remove', car)" />
